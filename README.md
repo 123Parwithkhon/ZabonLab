@@ -51,7 +51,7 @@ npm.cmd run dev
 ## Страница на GitHub Pages
 
 https://123parwithkhon.github.io/ZabonLab/ показывает только главную страницу: сервера и базы на GitHub Pages нет.
-Её файлы лежат в ветке `gh-pages`, их готовит `frontend/scripts/build-pages.mjs` (как запускать, написано в начале файла).
+Её файлы лежат в корне проекта (`index.html`, `tg/`, `site/`), их готовит `frontend/scripts/build-pages.mjs` (как запускать, написано в начале файла).
 
 ## Проверки
 

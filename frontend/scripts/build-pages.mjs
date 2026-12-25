@@ -1,5 +1,6 @@
 // Готовит главную страницу для GitHub Pages: там нет сервера и базы, только готовые файлы.
-// Запуск при собранном сайте:  npm run build ; npm run start -- -p 3100 ; node scripts/build-pages.mjs папка
+// Запуск при собранном сайте:  npm run build ; npm run start -- -p 3100 ; node scripts/build-pages.mjs ..
+// Результат лежит в корне проекта: index.html, tg/, site/. Оттуда его берёт GitHub Pages (ветка main).
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -83,9 +84,9 @@ async function page(locale, folder) {
     .replace(/<link\b[^>]*>/g, "")
     .replace(
       "</head>",
-      `<link rel="icon" href="${up}icon-192.png"/><link rel="apple-touch-icon" href="${up}icon-192.png"/><link rel="stylesheet" href="${up}site.css"/>` +
+      `<link rel="icon" href="${up}site/icon-192.png"/><link rel="apple-touch-icon" href="${up}site/icon-192.png"/><link rel="stylesheet" href="${up}site/site.css"/>` +
         `<meta property="og:type" content="website"/><meta property="og:title" content="${title}"/><meta property="og:description" content="${description}"/>` +
-        `<meta property="og:url" content="${home}${folder}"/><meta property="og:image" content="${home}icon-512.png"/><meta name="twitter:card" content="summary"/></head>`,
+        `<meta property="og:url" content="${home}${folder}"/><meta property="og:image" content="${home}site/icon-512.png"/><meta name="twitter:card" content="summary"/></head>`,
     );
   html = replace(html, /<section class="bg-primary text-white">(?=<div class="[^"]*py-12)/g, '<section id="demo" class="bg-primary text-white">', 1);
   // Вход и регистрация без сервера не работают: вместо них пример и код проекта.
@@ -105,19 +106,19 @@ async function page(locale, folder) {
 }
 
 const styles = new Set([...(await page("ru", "")), ...(await page("tg", "tg/"))]);
-await mkdir(path.join(out, "fonts"), { recursive: true });
+await mkdir(path.join(out, "site", "fonts"), { recursive: true });
 let css = "";
 for (const href of styles) {
   const url = new URL(href, site);
   let part = await (await get(url)).text();
   for (const [, file] of part.matchAll(/url\(["']?([^"')]+\.woff2)["']?\)/g)) {
     const name = path.basename(file);
-    await writeFile(path.join(out, "fonts", name), Buffer.from(await (await get(new URL(file, url))).arrayBuffer()));
+    await writeFile(path.join(out, "site", "fonts", name), Buffer.from(await (await get(new URL(file, url))).arrayBuffer()));
     part = part.replaceAll(file, `fonts/${name}`);
   }
   css += part;
 }
-await writeFile(path.join(out, "site.css"), css);
+await writeFile(path.join(out, "site", "site.css"), css);
 await writeFile(path.join(out, ".nojekyll"), "");
-for (const icon of ["icon-192.png", "icon-512.png"]) await copyFile(new URL(`../public/${icon}`, import.meta.url), path.join(out, icon));
+for (const icon of ["icon-192.png", "icon-512.png"]) await copyFile(new URL(`../public/${icon}`, import.meta.url), path.join(out, "site", icon));
 console.log(`Готово: ${out}`);
