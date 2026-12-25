@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
+import { InstallButton } from "@/components/install-button";
 import { Demo } from "@/components/landing/demo";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
@@ -48,6 +49,7 @@ export default async function LandingPage() {
             <a href="#how" className={cn(buttonVariants({ size: "lg", variant: "outline" }))}>
               {t("Landing.howLink")}
             </a>
+            <InstallButton />
           </div>
         </section>
 

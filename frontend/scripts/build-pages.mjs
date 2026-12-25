@@ -1,7 +1,8 @@
 // Готовит главную страницу для GitHub Pages: там нет сервера и базы, только готовые файлы.
 // Запуск при собранном сайте:  npm run build ; npm run start -- -p 3100 ; node scripts/build-pages.mjs ..
 // Результат лежит в корне проекта: index.html, tg/, site/. Оттуда его берёт GitHub Pages (ветка main).
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const site = process.env.SITE ?? "http://localhost:3100";
@@ -58,6 +59,72 @@ function demo() {
   buttons.forEach((button) => button.addEventListener("click", () => show(button.textContent.toLowerCase())));
 }
 
+/** Сообщение об установке без React: то же, что components/install-app.tsx. */
+function install(t, worker) {
+  if (navigator.serviceWorker) navigator.serviceWorker.register(worker).catch(() => {});
+  const button = document.getElementById("install-app");
+  const box = document.getElementById("install-box");
+  const [ask, hint] = [document.getElementById("install-ask"), document.getElementById("install-hint")];
+  if (matchMedia("(display-mode: standalone)").matches || navigator.standalone === true) return;
+  const KEY = "zabonlab-install-later";
+  const phone = matchMedia("(pointer: coarse)").matches;
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  let event;
+  const postponed = () => {
+    try {
+      return Date.now() - Number(localStorage.getItem(KEY) ?? 0) < 14 * 24 * 60 * 60 * 1000;
+    } catch {
+      return false;
+    }
+  };
+  const open = () => {
+    ask.hidden = !event;
+    hint.hidden = Boolean(event);
+    hint.textContent = apple && phone ? t.apple : phone ? t.menu : t.desktop;
+    box.hidden = false;
+  };
+  const later = () => {
+    try {
+      localStorage.setItem(KEY, String(Date.now()));
+    } catch {
+      // Хранилище закрыто: предложим ещё раз в следующий раз.
+    }
+    box.hidden = true;
+  };
+  addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    event = e;
+    if (!postponed() || !box.hidden) open();
+  });
+  addEventListener("appinstalled", () => {
+    box.hidden = true;
+    button.hidden = true;
+  });
+  button.addEventListener("click", open);
+  box.querySelectorAll("[data-later]").forEach((item) => item.addEventListener("click", later));
+  document.getElementById("install-now").addEventListener("click", () => {
+    const now = event;
+    event = undefined;
+    later();
+    now?.prompt();
+  });
+  if (phone && !postponed()) setTimeout(() => box.hidden && open(), 2500);
+}
+
+const escape = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
+
+/** Классы те же, что у React-версии, поэтому стили для них уже есть в site.css. */
+function installBox(t, buttonClass) {
+  return `<style>#install-box[hidden],#install-box [hidden],#install-app[hidden]{display:none}</style>
+<section id="install-box" hidden aria-label="${escape(t.title)}" class="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 mx-auto grid max-w-md gap-3 rounded-2xl md:right-6 md:left-auto md:w-md border bg-background p-4 shadow-xl motion-safe:animate-in motion-safe:slide-in-from-bottom-6">
+<div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
+<span aria-hidden="true" lang="tg" class="grid size-12 place-items-center rounded-xl bg-primary text-2xl font-bold text-white">Ӯ</span>
+<div><p class="leading-snug font-semibold">${escape(t.title)}</p><p class="text-base leading-snug text-muted-foreground">${escape(t.text)}</p></div>
+<button type="button" data-later aria-label="${escape(t.later)}" class="-mt-2 -mr-2 grid size-11 place-items-center">✕</button></div>
+<div id="install-ask" class="grid grid-cols-2 gap-3"><button type="button" id="install-now" class="${buttonClass} bg-primary text-white">${escape(t.install)}</button><button type="button" data-later class="${buttonClass}">${escape(t.later)}</button></div>
+<p id="install-hint" hidden class="rounded-lg bg-secondary p-3 text-base leading-snug"></p></section>`;
+}
+
 async function get(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${response.status} ${url}`);
@@ -84,7 +151,7 @@ async function page(locale, folder) {
     .replace(/<link\b[^>]*>/g, "")
     .replace(
       "</head>",
-      `<link rel="icon" href="${up}site/icon-192.png"/><link rel="apple-touch-icon" href="${up}site/icon-192.png"/><link rel="stylesheet" href="${up}site/site.css"/>` +
+      `<link rel="icon" href="${up}site/icon-192.png"/><link rel="apple-touch-icon" href="${up}site/icon-192.png"/><link rel="stylesheet" href="${up}site/site.css"/><link rel="manifest" href="${up}site/manifest.webmanifest"/><meta name="theme-color" content="#ffffff"/>` +
         `<meta property="og:type" content="website"/><meta property="og:title" content="${title}"/><meta property="og:description" content="${description}"/>` +
         `<meta property="og:url" content="${home}${folder}"/><meta property="og:image" content="${home}site/icon-512.png"/><meta name="twitter:card" content="summary"/></head>`,
     );
@@ -97,7 +164,13 @@ async function page(locale, folder) {
   html = replace(html, /(<section id="how"[\s\S]*?<\/h2><p[^>]*>)[^<]*/g, `$1${t.how}`, 1);
   html = replace(html, /(<\/h2><p[^>]*>)[^<]*(<\/p><a [^>]*href="https:\/\/github)/g, `$1${t.end}$2`, 1);
   html = html.replace(/href="\/ru\/?"/g, `href="${up}"`).replace(/href="\/tg\/?"/g, `href="${up}tg/"`);
-  html = html.replace("</body>", `<script>(${demo})()</script></body>`);
+  const messages = JSON.parse(await readFile(new URL(`../messages/${locale}.json`, import.meta.url), "utf8")).Install;
+  html = html.replace(
+    "</body>",
+    () =>
+      `${installBox(messages, html.match(/<button[^>]*id="install-app"[^>]*>/)[0].match(/class="([^"]*)"/)[1])}` +
+      `<script>(${demo})();(${install})(${JSON.stringify(messages)},"${up}sw.js")</script></body>`,
+  );
   const left = html.match(/(href|src)="\/[^"]*"/g);
   if (left) throw new Error(`Остались ссылки на сервер: ${left}`);
   await mkdir(path.join(out, folder), { recursive: true });
@@ -120,5 +193,50 @@ for (const href of styles) {
 }
 await writeFile(path.join(out, "site", "site.css"), css);
 await writeFile(path.join(out, ".nojekyll"), "");
-for (const icon of ["icon-192.png", "icon-512.png"]) await copyFile(new URL(`../public/${icon}`, import.meta.url), path.join(out, "site", icon));
+const images = ["icon-192.png", "icon-512.png", "icon-maskable.png", "screen-wide.png", "screen-phone.png"];
+for (const image of images) await copyFile(new URL(`../public/${image}`, import.meta.url), path.join(out, "site", image));
+
+// Пути считаются от самого манифеста, он лежит в папке site.
+const manifest = {
+  id: "/ZabonLab/",
+  name: "ЗабонЛаб",
+  short_name: "ЗабонЛаб",
+  description: "Учебная платформа по цифровой лингвистике таджикского языка",
+  lang: "ru",
+  start_url: "../",
+  scope: "../",
+  display: "standalone",
+  background_color: "#ffffff",
+  theme_color: "#ffffff",
+  icons: [
+    { src: "icon-192.png", sizes: "192x192", type: "image/png" },
+    { src: "icon-512.png", sizes: "512x512", type: "image/png" },
+    { src: "icon-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+  ],
+  screenshots: [
+    { src: "screen-wide.png", sizes: "1280x800", type: "image/png", form_factor: "wide" },
+    { src: "screen-phone.png", sizes: "780x1688", type: "image/png", form_factor: "narrow" },
+  ],
+};
+await writeFile(path.join(out, "site", "manifest.webmanifest"), JSON.stringify(manifest, null, 2));
+
+/** Страница работает и без интернета: сначала сеть, а если её нет, сохранённая копия. */
+const fonts = [...css.matchAll(/fonts\/[^"')]*-(?:cyrillic|cyrillic-ext|latin)-wght[^"')]*\.woff2/g)].map((m) => `site/${m[0]}`);
+const files = ["./", "tg/", "site/site.css", "site/manifest.webmanifest", "site/icon-192.png", ...new Set(fonts)];
+const version = createHash("sha256");
+for (const file of ["index.html", "tg/index.html", "site/site.css"]) version.update(await readFile(path.join(out, file)));
+await writeFile(
+  path.join(out, "sw.js"),
+  `// Создан скриптом frontend/scripts/build-pages.mjs
+const CACHE = "zabonlab-pages-${version.digest("hex").slice(0, 12)}";
+const FILES = ${JSON.stringify(files)};
+addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => skipWaiting())));
+// На этом адресе живут и другие проекты, поэтому удаляем только свои старые копии.
+addEventListener("activate", (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith("zabonlab-pages-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => clients.claim())));
+addEventListener("fetch", (e) => {
+  if (e.request.method !== "GET" || !e.request.url.startsWith(registration.scope)) return;
+  e.respondWith(fetch(e.request).catch(async () => (await (await caches.open(CACHE)).match(e.request, { ignoreSearch: true })) ?? Response.error()));
+});
+`,
+);
 console.log(`Готово: ${out}`);
